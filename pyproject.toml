@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[project]
+name = "caddforge-docking"
+description = "Molecular docking workflows for the CADDForge toolbox."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "caddforge-core>=0.21.0",
+  "pdb4amber>=1.4.1",
+  "plumed>=2.10.0",
+  "pyocl-idor>=0.8.3",
+  "rdkit>=2022.9.5",
+  "unidock-tools @ git+https://github.com/dptech-corp/Uni-Dock.git@1.1.3#subdirectory=unidock_tools",
+]
+dynamic = ["version"]
+authors = [
+  { name = "Manuel Sellner", email = "manuel.sellner@idorsia.com" },
+  { name = "Christoph Sager", email = "christoph.sager@idorsia.com" },
+]
+license = { text = "MIT" }
+
+[project.entry-points."caddforge.tools"]
+docking-unidock = "cadd_docking.tool:UniDockTool"
+docking-idockya = "cadd_docking.tool:IDockYaTool"
+docking-gnina = "cadd_docking.tool:GninaTool"
+
+[project.entry-points."caddforge.gui_extensions"]
+docking-gui = "cadd_docking.gui_extension:DockingGuiExtension"
+
+[project.optional-dependencies]
+gui = [
+  "caddforge-gui>=0.2.0",
+  "fastapi>=0.110",
+  "python-multipart>=0.0.21",
+]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cadd_docking"]
