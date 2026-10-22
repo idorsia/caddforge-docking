@@ -468,8 +468,9 @@ def _resolve_pose_path(run_dir: Path, value: str) -> Path | None:
 
 
 def _iter_sdf_records(path: Path) -> list[str]:
-    text = path.read_text(encoding="utf-8", errors="ignore")
-    return [block for block in text.split("$$$$") if block.strip()]
+    from caddforge.core.molecule_files import iter_sdf_records
+
+    return [record.rsplit("$$$$", 1)[0] for record in iter_sdf_records(path)]
 
 
 def _extract_ligand_record_from_sdf(path: Path, ligand_key: str) -> str | None:
@@ -480,24 +481,10 @@ def _extract_ligand_record_from_sdf(path: Path, ligand_key: str) -> str | None:
     if len(blocks) == 1:
         return blocks[0].strip() + "\n"
 
-    for block in blocks:
-        lines = block.splitlines()
-        if not lines:
-            continue
-        candidate_keys: list[str] = []
-        candidate_keys.append(_normalize_ligand_key(lines[0]))
-        for idx, line in enumerate(lines):
-            if not line.strip().startswith(">"):
-                continue
-            for value_line in lines[idx + 1 :]:
-                text = value_line.strip()
-                if not text:
-                    continue
-                candidate_keys.append(_normalize_ligand_key(text))
-                break
-        if target and target in {key for key in candidate_keys if key}:
-            return block.strip() + "\n"
-    return None
+    # Only exact titles are identities; arbitrary SDF properties are not names.
+    matches = [block for block in blocks if block.splitlines()
+               and target == _normalize_ligand_key(block.splitlines()[0])]
+    return matches[0].strip() + "\n" if len(matches) == 1 else None
 
 
 def _extract_record_for_score_row(rows: list[dict[str, Any]], row_index: int, pose_path: Path) -> str | None:
@@ -519,22 +506,8 @@ def _extract_record_for_score_row(rows: list[dict[str, Any]], row_index: int, po
     if named is not None:
         return named
 
-    # 2) Deterministic fallback for aggregated batch files:
-    # best_scores.csv preserves row order per batch and aggregated SDF preserves pose order.
-    pose_file_raw = str(row.get("pose_file", "")).strip()
-    if pose_file_raw:
-        same_pose_rows = [
-            idx
-            for idx, item in enumerate(rows)
-            if str(item.get("pose_file", "")).strip() == pose_file_raw
-        ]
-        if row_index in same_pose_rows:
-            ordinal = same_pose_rows.index(row_index)
-            if 0 <= ordinal < len(blocks):
-                return blocks[ordinal].strip() + "\n"
-
-    # 3) Last-resort fallback to first record to avoid hard 404 when source is ambiguous.
-    return blocks[0].strip() + "\n"
+    # Ambiguous files must never silently display a different record.
+    return None
 
 
 def _parse_sdf_atoms(

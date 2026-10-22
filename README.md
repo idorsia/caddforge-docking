@@ -1,7 +1,8 @@
 # CADDForge Docking Plugin
 
 Install this plugin with `python -m pip install caddforge-docking`. It depends directly
-on `caddforge-core>=0.21.0`; Python imports and CLI commands still use `caddforge`.
+on `caddforge-core`; Python imports and CLI commands still use `caddforge`.
+The unreleased workbench source requires coordinated core `>=0.23.1.dev0` source builds.
 For the complete public toolbox, including user-facing extras, install
 `python -m pip install caddforge`. When migrating an existing environment, uninstall
 the former `caddforge` core distribution before installing renamed core and updated plugins.

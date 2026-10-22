@@ -8,7 +8,7 @@ description = "Molecular docking workflows for the CADDForge toolbox."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-  "caddforge-core>=0.21.0",
+  "caddforge-core>=0.23.1.dev0",
   "pdb4amber>=1.4.1",
   "plumed>=2.10.0",
   "pyocl-idor>=0.8.3",
@@ -32,7 +32,7 @@ docking-gui = "cadd_docking.gui_extension:DockingGuiExtension"
 
 [project.optional-dependencies]
 gui = [
-  "caddforge-gui>=0.2.0",
+  "caddforge-gui>=0.6.1.dev0",
   "fastapi>=0.110",
   "python-multipart>=0.0.21",
 ]

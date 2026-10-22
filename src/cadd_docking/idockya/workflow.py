@@ -9,20 +9,32 @@ import logging
 import re
 import shutil
 import time
-from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from concurrent.futures import (
+    FIRST_COMPLETED,
+    Future,
+    ProcessPoolExecutor,
+    as_completed,
+    wait,
+)
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Literal
+from typing import Any, Iterator, Literal
 from uuid import uuid4
 
-from pydantic import Field, model_validator
-
 from caddforge.config import BaseConfig
+from caddforge.core.execution import default_run_directory
 from caddforge.core.job import Job, JobStatus
 from caddforge.core.job_registry import record_job, update_status
+from caddforge.core.reporting import (
+    current_reporter,
+    report_advance,
+    report_stage,
+    reported_workflow,
+)
 from caddforge.core.result import Result
 from caddforge.core.runtime_context import RuntimeContext, context_from_job
 from caddforge.core.workflow import Workflow
+from pydantic import Field, model_validator
 
 logger = logging.getLogger(__name__)
 
@@ -161,8 +173,7 @@ class IDockYaWorkflow(Workflow):
     def _default_run_directory(self, job_id: str) -> Path:
         if self.config.run_directory:
             return Path(self.config.run_directory)
-        date_folder = datetime.now().astimezone().date().isoformat()
-        return Path("runs") / date_folder / job_id
+        return default_run_directory(Path("runs"), job_id)
 
     def prepare_job(self) -> Job:
         job_id = uuid4().hex
@@ -185,6 +196,7 @@ class IDockYaWorkflow(Workflow):
         record_job(job, registry_path=self.config.registry_path)
         return job
 
+    @reported_workflow(__name__.split(".")[0])
     def run(self, job: Job, context: RuntimeContext | None = None) -> Result:
         run_dir = (job.run_directory or self._default_run_directory(job.id)).resolve()
         context = context or context_from_job(job)
@@ -204,19 +216,25 @@ class IDockYaWorkflow(Workflow):
         stderr_path = work_run_dir / "stderr.log"
         self._log_mirrors = {}
         self._log_last_sync = {}
-        if work_run_dir != run_dir:
-            self._log_mirrors[stdout_path.resolve()] = shared_stdout_path.resolve()
-            self._log_mirrors[stderr_path.resolve()] = shared_stderr_path.resolve()
+        reporter = current_reporter()
+        reporter.register_log(shared_stdout_path, label="stdout", source=stdout_path)
+        reporter.register_log(shared_stderr_path, label="stderr", stream="stderr", source=stderr_path)
         started_at = datetime.now().astimezone()
         job.started_at = started_at
         update_status(job.id, JobStatus.RUNNING, started_at=started_at, registry_path=self.config.registry_path)
 
         try:
+            report_stage("preparation", summary="Preparing receptor and counting ligand inputs")
             receptor_moltext = self._single_moltext_from_path(self.config.receptor_path.resolve())
             native_ligand_moltext = self._single_moltext_from_path(self.config.native_ligand_path.resolve())
             ligand_inputs = self._collect_ligand_inputs()
             best_scores_csv = work_results_dir / "best_scores.csv"
 
+            from caddforge.core.molecule_files import iter_sdf_records
+            input_paths = self.config.ligand_paths or [self.config.ligand_path]
+            total = sum(sum(1 for _ in iter_sdf_records(path)) if Path(path).suffix.lower() == ".sdf" else 1
+                        for path in input_paths if path is not None)
+            report_stage("docking", total or None, unit="ligand attempts", summary="Docking and retaining ligand poses")
             rows_preview, ligands_total, ligands_failed, best_score_overall = self._dock_ligands(
                 receptor_moltext=receptor_moltext,
                 native_ligand_moltext=native_ligand_moltext,
@@ -229,6 +247,13 @@ class IDockYaWorkflow(Workflow):
                 run_dir=run_dir,
                 context=context,
             )
+
+            report_stage("postprocessing", summary="Writing normalized pose provenance")
+            from cadd_docking.pose_manifest import build_pose_manifest
+
+            build_pose_manifest(best_scores_csv, work_results_dir / "pose_manifest.csv",
+                                receptor_path=self.config.receptor_path, persistent_root=run_dir,
+                                work_root=work_run_dir)
 
             if ligands_total == 0:
                 if ligands_failed > 0:
@@ -262,6 +287,7 @@ class IDockYaWorkflow(Workflow):
                     "poses_dir": run_dir / "results" / self.config.output_dir_name,
                     "results_json": run_dir / "results" / "results.json",
                     "best_scores_csv": run_dir / "results" / "best_scores.csv",
+                    "pose_manifest_csv": run_dir / "results" / "pose_manifest.csv",
                     "stdout_log": shared_stdout_path,
                     "stderr_log": shared_stderr_path,
                 },
@@ -291,6 +317,7 @@ class IDockYaWorkflow(Workflow):
                 extra={},
             )
         finally:
+            report_stage("publication", summary="Publishing docking outputs")
             self._sync_work_dir_to_run_dir(work_run_dir=work_run_dir, run_dir=run_dir)
             if work_run_dir != run_dir:
                 shutil.rmtree(work_run_dir, ignore_errors=True)
@@ -470,7 +497,6 @@ class IDockYaWorkflow(Workflow):
         return "\n".join(lines) + "\n"
 
     def _write_pose_outputs(self, pyocl, pose, poses_dir: Path, pose_stem: str) -> dict[str, Path]:
-        outputs: dict[str, Path] = {}
         rdkit_mol = pyocl.convert.stereo_molecule_to_rdkit(pose)
         return self._write_pose_outputs_from_rdkit_mol(rdkit_mol, poses_dir, pose_stem)
 
@@ -560,6 +586,7 @@ class IDockYaWorkflow(Workflow):
                             stderr_path,
                             f"[idockya] Docking failed for ligand '{ligand_name}' (#{idx}): {type(exc).__name__}: {exc}",
                         )
+                        report_advance(ligands_total + ligands_failed, succeeded=ligands_total, failed=ligands_failed)
                         continue
 
                     pose_stem = self._unique_pose_stem(ligand_name, idx)
@@ -574,6 +601,7 @@ class IDockYaWorkflow(Workflow):
                                 f"'{ligand_name}' (#{idx}): {type(exc).__name__}: {exc}"
                             ),
                         )
+                        report_advance(ligands_total + ligands_failed, succeeded=ligands_total, failed=ligands_failed)
                         continue
                     selected_pose_file = pose_paths[self.config.output_format]
                     self._record_result_row(
@@ -588,6 +616,7 @@ class IDockYaWorkflow(Workflow):
                         },
                     )
                     ligands_total += 1
+                    report_advance(ligands_total + ligands_failed, succeeded=ligands_total, failed=ligands_failed)
                     if best_score_overall is None or score_value < best_score_overall:
                         best_score_overall = score_value
                     if idx % 100 == 0:
@@ -679,7 +708,7 @@ class IDockYaWorkflow(Workflow):
         if not futures:
             return ligands_total, ligands_failed, best_score_overall
         if wait_all:
-            done, _ = wait(set(futures.keys()))
+            done = as_completed(tuple(futures))
         else:
             done, _ = wait(set(futures.keys()), return_when=FIRST_COMPLETED)
         for done_future in done:
@@ -696,6 +725,7 @@ class IDockYaWorkflow(Workflow):
                     ),
                 )
                 futures.pop(done_future, None)
+                report_advance(ligands_total + ligands_failed, succeeded=ligands_total, failed=ligands_failed)
                 continue
             job_idx = res_job_idx
             ligand_name = res_ligand_name
@@ -709,6 +739,7 @@ class IDockYaWorkflow(Workflow):
                     ),
                 )
                 futures.pop(done_future, None)
+                report_advance(ligands_total + ligands_failed, succeeded=ligands_total, failed=ligands_failed)
                 continue
             pose_stem = self._unique_pose_stem(ligand_name, job_idx)
             try:
@@ -723,6 +754,7 @@ class IDockYaWorkflow(Workflow):
                     ),
                 )
                 futures.pop(done_future, None)
+                report_advance(ligands_total + ligands_failed, succeeded=ligands_total, failed=ligands_failed)
                 continue
             selected_pose_file = pose_paths[self.config.output_format]
             self._record_result_row(
@@ -737,6 +769,7 @@ class IDockYaWorkflow(Workflow):
                 },
             )
             ligands_total += 1
+            report_advance(ligands_total + ligands_failed, succeeded=ligands_total, failed=ligands_failed)
             if best_score_overall is None or score_value < best_score_overall:
                 best_score_overall = score_value
             self._append_stdout_message(

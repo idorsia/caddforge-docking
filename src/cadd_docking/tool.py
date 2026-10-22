@@ -42,6 +42,12 @@ class UniDockTool(ToolPlugin):
         InputPort("reference_ligand", ArtifactKind.FILE, "reference_ligand_path", required=False),
     )
 
+    output_ports = (
+        OutputPort("scores", ArtifactKind.TABULAR_SCORES, "best_scores_csv"),
+        OutputPort("poses", ArtifactKind.POSE_COLLECTION, "poses_dir"),
+        OutputPort("pose_manifest", ArtifactKind.POSE_MANIFEST, "pose_manifest_csv", required=False),
+    )
+
 
 class IDockYaTool(ToolPlugin):
     """Plugin entry class for iDockYa workflows."""
@@ -55,6 +61,12 @@ class IDockYaTool(ToolPlugin):
         InputPort("native_ligand", ArtifactKind.FILE, "native_ligand_path"),
         InputPort("ligand", ArtifactKind.MOLECULE_COLLECTION, "ligand_path", required=False),
         InputPort("ligands", ArtifactKind.MOLECULE_COLLECTION, "ligand_paths", required=False),
+    )
+
+    output_ports = (
+        OutputPort("scores", ArtifactKind.TABULAR_SCORES, "best_scores_csv"),
+        OutputPort("poses", ArtifactKind.POSE_COLLECTION, "poses_dir"),
+        OutputPort("pose_manifest", ArtifactKind.POSE_MANIFEST, "pose_manifest_csv", required=False),
     )
 
 
@@ -75,6 +87,7 @@ class GninaTool(ToolPlugin):
         InputPort("cnn_model", ArtifactKind.FILE, "cnn_model", required=False),
     )
     output_ports = (
+        OutputPort("pose_manifest", ArtifactKind.POSE_MANIFEST, "pose_manifest_csv", required=False),
         OutputPort("scores", ArtifactKind.TABULAR_SCORES, "best_scores_csv"),
         OutputPort("poses", ArtifactKind.POSE_COLLECTION, "poses_dir"),
         OutputPort(

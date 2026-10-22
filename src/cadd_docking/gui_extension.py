@@ -9,7 +9,14 @@ from urllib.parse import quote
 
 from fastapi import APIRouter
 
-from caddforge.gui import GuiNavItem, GuiRemoteModule
+from caddforge.gui import (
+    GuiNavItem,
+    GuiRemoteModule,
+    GuiToolSpec,
+    GuiFieldGroup,
+    GuiResultView,
+)
+from .pose_manifest import docking_analysis
 
 from .gui_api.gnina_api import router as gnina_router
 from .gui_api.idockya_api import router as idockya_router
@@ -24,6 +31,74 @@ router.include_router(gnina_router)
 class DockingGuiExtension:
     """GUI extension manifest for docking tools."""
 
+    tools = (
+        GuiToolSpec(
+            "docking/gnina",
+            "GNINA",
+            "Dock and score binding poses with neural-network rescoring.",
+            "Docking",
+            "molecule",
+            groups=(
+                GuiFieldGroup(
+                    "Structures",
+                    ("receptor_path", "ligand_path", "ligand_paths"),
+                    step="inputs",
+                ),
+                GuiFieldGroup(
+                    "Additional inputs",
+                    (
+                        "flex_path",
+                        "flexdist_ligand_path",
+                        "autobox_ligand_path",
+                        "cnn_model",
+                    ),
+                    step="inputs",
+                    advanced=True,
+                ),
+                GuiFieldGroup(
+                    "Search region",
+                    ("center_x", "center_y", "center_z", "size_x", "size_y", "size_z"),
+                ),
+                GuiFieldGroup(
+                    "Sampling and scoring",
+                    ("exhaustiveness", "num_modes", "scoring", "cnn_scoring", "seed"),
+                ),
+            ),
+            results=(GuiResultView("poses", path_key="pose_manifest_csv"),),
+            analysis_adapter=docking_analysis,
+        ),
+        GuiToolSpec(
+            "docking/unidock",
+            "UniDock",
+            "Screen ligand libraries with GPU-accelerated docking.",
+            "Docking",
+            "molecule",
+            groups=(
+                GuiFieldGroup(
+                    "Structures",
+                    ("receptor_path", "ligand_path", "ligand_multisdf_path"),
+                    step="inputs",
+                ),
+                GuiFieldGroup(
+                    "Additional inputs",
+                    ("flex_path", "ligand_index_path", "reference_ligand_path"),
+                    step="inputs",
+                    advanced=True,
+                ),
+            ),
+            results=(GuiResultView("poses", path_key="pose_manifest_csv"),),
+            analysis_adapter=docking_analysis,
+        ),
+        GuiToolSpec(
+            "docking/idockya",
+            "iDockYa",
+            "Explore binding modes with interaction-guided docking.",
+            "Docking",
+            "molecule",
+            results=(GuiResultView("poses", path_key="pose_manifest_csv"),),
+            analysis_adapter=docking_analysis,
+        ),
+    )
     plugin_id = "docking"
     display_name = "Docking"
     api_version = "v1"

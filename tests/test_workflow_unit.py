@@ -440,6 +440,21 @@ def test_run_iterative_batch_executes_per_batch_and_cleans(tmp_path: Path, monke
 
     job = wf.prepare_job()
     result = wf.run(job)
+    from caddforge.core.reporting import read_progress
+    from caddforge.core.job_logs import iter_job_log_sources
+    assert read_progress(job)["schema_version"] == 2
+    assert any(source.stream == "activity" for source in iter_job_log_sources(job))
+    assert "stage=" in (Path(job.run_directory) / "worker.log").read_text()
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from caddforge.cli import main
+    monkeypatch.setattr(main, "get_job", lambda identifier: job)
+    output = StringIO()
+    with redirect_stdout(output):
+        main.logs(job.id, follow=False)
+    assert "stage=" in output.getvalue()
+
+
 
     assert result.status == JobStatus.COMPLETED
     assert len(commands) == 2
@@ -695,3 +710,17 @@ $$$$
     stdout_text = (run_dir / "stdout.log").read_text(encoding="utf-8")
     assert "Detected UniDock internal error on batch 2" in stdout_text
     assert "Restoring configured seed to 123" in stdout_text
+
+
+def test_streamed_command_does_not_retry_using_an_earlier_error_marker(tmp_path):
+    import sys
+    files = _minimal_files(tmp_path)
+    workflow = UniDockWorkflow(UniDockConfig(receptor_path=files["receptor"], ligand_path=files["ligand"],
+                                           center_x=0, center_y=0, center_z=0))
+    out, err = tmp_path / "stdout.log", tmp_path / "stderr.log"
+    out.write_text(workflow._UNIDOCK_INTERNAL_ERROR_MARKER + "\n")
+    err.write_text("")
+    with pytest.raises(CommandExecutionError) as caught:
+        workflow._run_command([sys.executable, "-c", "import sys; print('different failure'); sys.exit(1)"], tmp_path, out, err)
+    assert workflow._UNIDOCK_INTERNAL_ERROR_MARKER not in workflow._extract_error_text(caught.value)
+    assert "different failure" in caught.value.stdout

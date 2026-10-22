@@ -91,6 +91,21 @@ def test_idockya_run_single_ligand_with_mocked_pyocl(tmp_path: Path, monkeypatch
 
     job = wf.prepare_job()
     result = wf.run(job)
+    from caddforge.core.reporting import read_progress
+    from caddforge.core.job_logs import iter_job_log_sources
+    assert read_progress(job)["schema_version"] == 2
+    assert any(source.stream == "activity" for source in iter_job_log_sources(job))
+    assert "stage=" in (Path(job.run_directory) / "worker.log").read_text()
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from caddforge.cli import main
+    monkeypatch.setattr(main, "get_job", lambda identifier: job)
+    output = StringIO()
+    with redirect_stdout(output):
+        main.logs(job.id, follow=False)
+    assert "stage=" in output.getvalue()
+
+
 
     assert result.status == JobStatus.COMPLETED
     assert (run_dir / "results" / "results.json").exists()

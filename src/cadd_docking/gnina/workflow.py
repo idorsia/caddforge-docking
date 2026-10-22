@@ -14,20 +14,27 @@ from pathlib import Path
 from typing import Any, Iterable, Literal
 from uuid import uuid4
 
-from pydantic import Field, model_validator
-
 from caddforge.config import BaseConfig
 from caddforge.core.artifact_sync import ArtifactSyncQueue, ArtifactSyncReport
 from caddforge.core.compression import logical_suffix
+from caddforge.core.execution import default_run_directory
 from caddforge.core.job import Job, JobStatus
 from caddforge.core.job_registry import record_job, update_status
 from caddforge.core.log_sync import LogSync
+from caddforge.core.reporting import (
+    report_advance,
+    report_stage,
+    reported_workflow,
+)
 from caddforge.core.result import Result
 from caddforge.core.runtime_context import RuntimeContext, context_from_job
 from caddforge.core.workflow import Workflow
+from pydantic import Field, model_validator
 
 from cadd_docking.gnina.flexible_complex import (
     build_flexible_complexes,
+)
+from cadd_docking.gnina.flexible_complex import (
     write_manifest as write_flexible_complex_manifest,
 )
 from cadd_docking.unidock.workflow import UniDockWorkflow
@@ -439,8 +446,7 @@ class GninaWorkflow(Workflow):
     def _default_run_directory(self, job_id: str) -> Path:
         if self.config.run_directory:
             return Path(self.config.run_directory)
-        date_folder = datetime.now().astimezone().date().isoformat()
-        return Path("runs") / date_folder / job_id
+        return default_run_directory(Path("runs"), job_id)
 
     def prepare_job(self) -> Job:
         job_id = uuid4().hex
@@ -469,6 +475,7 @@ class GninaWorkflow(Workflow):
         record_job(job, registry_path=self.config.registry_path)
         return job
 
+    @reported_workflow(__name__.split(".")[0])
     def run(self, job: Job, context: RuntimeContext | None = None) -> Result:
         run_dir = (job.run_directory or self._default_run_directory(job.id)).resolve()
         context = context or context_from_job(job)
@@ -524,6 +531,7 @@ class GninaWorkflow(Workflow):
                 artifact_sync.enqueue_files(pairs, group_id=group_id)
 
         try:
+            report_stage("preparation", summary="Staging receptor and ligand inputs")
             runtime_inputs = self._stage_runtime_inputs(work_run_dir, run_dir)
             with LogSync(
                 sources=[stdout_path, stderr_path],
@@ -541,6 +549,7 @@ class GninaWorkflow(Workflow):
                 if not ligand_inputs:
                     raise ValueError("No ligands found for docking.")
 
+                report_stage("docking", len(ligand_inputs), unit="ligand attempts", summary="Docking ligands and retaining poses")
                 for ligand_index, ligand_input in enumerate(ligand_inputs, start=1):
                     pose_path = poses_dir / f"{ligand_input.output_stem}_out.{self.config.output_format}"
                     flex_pose_path = None
@@ -582,6 +591,7 @@ class GninaWorkflow(Workflow):
                                 public_gnina_log_path.unlink(missing_ok=True)
                         except OSError:
                             logger.warning("Could not remove failed ligand log %s", public_gnina_log_path)
+                        report_advance(ligand_index, failed=ligands_failed, succeeded=len(score_rows))
                         continue
 
                     raw_complex_rows: list[dict[str, Any]] = []
@@ -658,6 +668,7 @@ class GninaWorkflow(Workflow):
                             if files:
                                 score_row[score_key] = ";".join(files)
                     score_rows.append(score_row)
+                    report_advance(ligand_index, failed=ligands_failed, succeeded=len(score_rows))
                     self._append_stdout_message(
                         stdout_path,
                         f"[gnina] Docked {ligand_index}: {ligand_input.ligand_name} "
@@ -671,14 +682,25 @@ class GninaWorkflow(Workflow):
                         )
                     raise ValueError("No ligands found for docking.")
 
+                report_stage("postprocessing", summary="Writing scores and pose provenance")
                 results_csv = work_results_dir / "best_scores.csv"
                 self._write_scores_csv(results_csv, score_rows)
                 aggregate_artifacts = [results_csv]
                 if writes_flexible_complexes:
                     write_flexible_complex_manifest(flexible_complexes_manifest, flexible_complex_rows)
                     aggregate_artifacts.append(flexible_complexes_manifest)
+                from cadd_docking.pose_manifest import build_pose_manifest
+
+                aggregate_artifacts.extend(build_pose_manifest(
+                    results_csv, work_results_dir / "pose_manifest.csv",
+                    receptor_path=self.config.receptor_path, persistent_root=run_dir,
+                    work_root=work_run_dir,
+                    complex_manifest=flexible_complexes_manifest if writes_flexible_complexes else None,
+                    receptor_is_flexible=uses_flex,
+                ))
                 enqueue_artifacts(aggregate_artifacts, group_id="aggregate")
 
+            report_stage("publication", summary="Verifying result copy-back")
             artifact_report = artifact_sync.finalize()
             if not artifact_report.complete:
                 raise ArtifactCopyBackError(artifact_report)
@@ -735,6 +757,7 @@ class GninaWorkflow(Workflow):
                     "poses_dir": public_path(poses_dir),
                     "results_json": results_json,
                     "best_scores_csv": public_path(results_csv),
+                    "pose_manifest_csv": public_path(work_results_dir / "pose_manifest.csv"),
                     "stdout_log": shared_stdout_path,
                     "stderr_log": shared_stderr_path,
                     "gnina_logs_dir": public_path(gnina_log_dir),
@@ -749,7 +772,8 @@ class GninaWorkflow(Workflow):
                 result_obj.extra["flexible_complexes_preview"] = flexible_complex_rows[:20]
         except Exception as exc:
             if artifact_report is None:
-                artifact_report = artifact_sync.finalize()
+                report_stage("publication", summary="Verifying result copy-back")
+            artifact_report = artifact_sync.finalize()
             logger.exception("gnina workflow failed for job %s", job.id)
             error_payload = {
                 "job_id": job.id,
@@ -793,7 +817,8 @@ class GninaWorkflow(Workflow):
             )
         finally:
             if artifact_report is None:
-                artifact_report = artifact_sync.finalize()
+                report_stage("publication", summary="Verifying result copy-back")
+            artifact_report = artifact_sync.finalize()
 
         try:
             self._write_json_atomically(

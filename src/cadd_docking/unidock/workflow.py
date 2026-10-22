@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import csv
 import concurrent.futures
+import csv
 import inspect
 import json
 import logging
-import os
 import re
-import signal
 import shutil
 import subprocess
 import tempfile
@@ -20,16 +18,22 @@ from pathlib import Path
 from typing import Any, Iterable, Literal
 from uuid import uuid4
 
-from pydantic import Field, model_validator
-
 from caddforge.config import BaseConfig
 from caddforge.core import materialize_gzip_input
 from caddforge.core.compression import is_gzip_path, logical_suffix, smart_open
+from caddforge.core.execution import default_run_directory
 from caddforge.core.job import Job, JobStatus
 from caddforge.core.job_registry import record_job, update_status
+from caddforge.core.reporting import (
+    current_reporter,
+    report_advance,
+    report_stage,
+    reported_workflow,
+)
 from caddforge.core.result import Result
 from caddforge.core.runtime_context import RuntimeContext, context_from_job
 from caddforge.core.workflow import Workflow
+from pydantic import Field, model_validator
 
 logger = logging.getLogger(__name__)
 
@@ -328,8 +332,7 @@ class UniDockWorkflow(Workflow):
     def _default_run_directory(self, job_id: str) -> Path:
         if self.config.run_directory:
             return Path(self.config.run_directory)
-        date_folder = datetime.now().astimezone().date().isoformat()
-        return Path("runs") / date_folder / job_id
+        return default_run_directory(Path("runs"), job_id)
 
     def prepare_job(self) -> Job:
         job_id = uuid4().hex
@@ -354,6 +357,7 @@ class UniDockWorkflow(Workflow):
         record_job(job, registry_path=self.config.registry_path)
         return job
 
+    @reported_workflow(__name__.split(".")[0])
     def run(self, job: Job, context: RuntimeContext | None = None) -> Result:
         run_dir = job.run_directory or self._default_run_directory(job.id)
         run_dir = run_dir.resolve()
@@ -364,8 +368,11 @@ class UniDockWorkflow(Workflow):
         poses_dir = results_dir / self.config.output_dir_name
         poses_dir.mkdir(parents=True, exist_ok=True)
 
-        stdout_path = run_dir / "stdout.log"
-        stderr_path = run_dir / "stderr.log"
+        reporter = current_reporter()
+        stdout_path = reporter.work / "stdout.log"
+        stderr_path = reporter.work / "stderr.log"
+        reporter.register_log(run_dir / "stdout.log", label="stdout", source=stdout_path)
+        reporter.register_log(run_dir / "stderr.log", label="stderr", stream="stderr", source=stderr_path)
 
         started_at = datetime.now().astimezone()
         job.started_at = started_at
@@ -381,6 +388,7 @@ class UniDockWorkflow(Workflow):
         temp_work_root: Path | None = None
 
         try:
+            report_stage("preparation", summary="Preparing receptor and counting inputs")
             center = self._resolve_center()
             receptor_for_docking = self._call_prepare_receptor(
                 run_dir,
@@ -404,6 +412,10 @@ class UniDockWorkflow(Workflow):
                 batch_output_root.mkdir(parents=True, exist_ok=True)
                 temporary_paths.extend([batch_root, batch_output_root])
 
+                from caddforge.core.molecule_files import iter_sdf_records
+                total_inputs = sum(1 for _ in iter_sdf_records(self.config.ligand_multisdf_path))
+                report_stage("docking-and-postprocessing", total_inputs or None, unit="input ligands",
+                             summary="Preparing, docking and processing batches")
                 record_offset = 0
                 batch_count = 0
                 pending_postprocess: list[
@@ -496,6 +508,7 @@ class UniDockWorkflow(Workflow):
                             )
                             _batch_aggregate_file, batch_scores = finished_future.result()
                             ligand_scores.extend(batch_scores)
+                            report_advance(processed_total, succeeded=len(ligand_scores))
                             self._append_stdout_message(
                                 stdout_path,
                                 (
@@ -517,6 +530,7 @@ class UniDockWorkflow(Workflow):
                         )
                         _batch_aggregate_file, batch_scores = finished_future.result()
                         ligand_scores.extend(batch_scores)
+                        report_advance(processed_total, succeeded=len(ligand_scores))
                         self._append_stdout_message(
                             stdout_path,
                             (
@@ -545,6 +559,7 @@ class UniDockWorkflow(Workflow):
                 )
                 temporary_paths.extend(prepared_tmp_paths)
 
+                report_stage("docking", summary="Running UniDock; engine counters unavailable")
                 docking_started_at = time.perf_counter()
                 staged_poses_dir: Path | None = None
                 if self._should_stage_outputs_for_multi_ligand_run(ligand_args):
@@ -562,6 +577,7 @@ class UniDockWorkflow(Workflow):
                 )
                 docking_finished_at = time.perf_counter()
                 docking_runs = 1
+                report_stage("postprocessing", summary="Collecting docking scores and poses")
 
                 if staged_poses_dir is not None:
                     staged_pose_files = sorted(
@@ -613,6 +629,7 @@ class UniDockWorkflow(Workflow):
                     )
                     ligand_scores = self._collect_scores(pose_files)
 
+            report_stage("publication", summary="Writing results and pose provenance")
             summary_payload = {
                 "job_id": job.id,
                 "tool_name": self.tool_name,
@@ -636,6 +653,12 @@ class UniDockWorkflow(Workflow):
             results_csv = results_dir / "best_scores.csv"
             results_json.write_text(json.dumps(summary_payload, indent=2), encoding="utf-8")
             self._write_scores_csv(results_csv, ligand_scores)
+            from cadd_docking.pose_manifest import build_pose_manifest
+
+            build_pose_manifest(results_csv, results_dir / "pose_manifest.csv",
+                                receptor_path=prepared_receptor_path or self.config.receptor_path,
+                                persistent_root=run_dir)
+
 
             metric_best = min(
                 (entry["best_score"] for entry in ligand_scores if entry["best_score"] is not None),
@@ -655,12 +678,14 @@ class UniDockWorkflow(Workflow):
                     "poses_dir": poses_dir,
                     "results_json": results_json,
                     "best_scores_csv": results_csv,
+                    "pose_manifest_csv": results_dir / "pose_manifest.csv",
                     "stdout_log": stdout_path,
                     "stderr_log": stderr_path,
                 },
                 extra={
                     "prepared_receptor": str(prepared_receptor_path) if prepared_receptor_path else None,
-                    "ligands": ligand_scores,
+                    "ligands_preview": ligand_scores[:50],
+                    "ligands_total": len(ligand_scores),
                 },
             )
         except Exception as exc:
@@ -1206,70 +1231,29 @@ class UniDockWorkflow(Workflow):
         timeout_seconds: int | None = None,
         kill_process_group_on_timeout: bool = False,
     ) -> None:
-        timed_out = False
-        if timeout_seconds is None:
-            result = subprocess.run(
-                command,
-                cwd=cwd.resolve(),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            stdout_text = result.stdout or ""
-            stderr_text = result.stderr or ""
-            return_code = result.returncode
-        else:
-            process = subprocess.Popen(
-                command,
-                cwd=cwd.resolve(),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                start_new_session=kill_process_group_on_timeout,
-            )
-            try:
-                stdout_text, stderr_text = process.communicate(timeout=timeout_seconds)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                if kill_process_group_on_timeout:
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                else:
-                    process.kill()
-                stdout_text, stderr_text = process.communicate()
-            return_code = process.returncode if not timed_out else -9
-
-        with stdout_path.open("a", encoding="utf-8") as stdout_handle:
-            stdout_handle.write(f"$ {' '.join(command)}\n")
-            if stdout_text:
-                stdout_handle.write(stdout_text)
-            stdout_handle.write("\n")
-
-        with stderr_path.open("a", encoding="utf-8") as stderr_handle:
-            if stderr_text:
-                stderr_handle.write(f"$ {' '.join(command)}\n")
-                stderr_handle.write(stderr_text)
-                stderr_handle.write("\n")
-
-        if timed_out:
+        from caddforge.core.processes import run_streaming
+        with stdout_path.open("a", encoding="utf-8") as handle:
+            handle.write(f"$ {' '.join(command)}\n")
+        try:
+            result = run_streaming(command, cwd=cwd, stdout_path=stdout_path, stderr_path=stderr_path,
+                                   timeout=timeout_seconds,
+                                   kill_process_group_on_timeout=kill_process_group_on_timeout)
+        except subprocess.TimeoutExpired as error:
             raise CommandExecutionError(
                 f"Command timed out after {timeout_seconds}s: {' '.join(command)}",
-                command=command,
-                returncode=return_code,
-                stdout=stdout_text,
-                stderr=stderr_text,
-            )
-
-        if return_code != 0:
+                command=command, returncode=-9, stdout=error.output or "", stderr=error.stderr or "")
+        if result.returncode != 0:
+            # Retry signatures must survive long output without retaining it in memory.
+            marker = self._UNIDOCK_INTERNAL_ERROR_MARKER
+            matched = False
+            for path, offset in ((stdout_path, result.stdout_offset), (stderr_path, result.stderr_offset)):
+                with path.open(encoding="utf-8", errors="replace") as handle:
+                    handle.seek(offset)
+                    matched |= any(marker.lower() in line.lower() for line in handle)
             raise CommandExecutionError(
-                f"Command failed ({return_code}): {' '.join(command)}",
-                command=command,
-                returncode=return_code,
-                stdout=stdout_text,
-                stderr=stderr_text,
-            )
+                f"Command failed ({result.returncode}): {' '.join(command)}",
+                command=command, returncode=result.returncode,
+                stdout=result.stdout, stderr=result.stderr + ("\n" + marker if matched else ""))
 
     @classmethod
     def _is_unidock_internal_error(cls, text: str) -> bool:
@@ -1423,6 +1407,8 @@ class UniDockWorkflow(Workflow):
                     continue
                 title = UniDockWorkflow._extract_sdf_title(ligand_file.read_text(encoding="utf-8", errors="ignore"))
                 text = UniDockWorkflow._replace_sdf_title(text, title or stem)
+                from cadd_docking.pose_manifest import tag_pose_records
+                text = tag_pose_records(text, stem)
 
                 out_handle.write(text)
                 if not text.endswith("$$$$"):
@@ -1527,6 +1513,8 @@ class UniDockWorkflow(Workflow):
                     pose_stem = pose_stem[: -len("_out")]
                 title = (pose_titles or {}).get(pose_stem, pose_stem)
                 text = UniDockWorkflow._replace_sdf_title(text, title)
+                from cadd_docking.pose_manifest import tag_pose_records
+                text = tag_pose_records(text, pose_stem)
                 handle.write(text)
                 if not text.endswith("$$$$"):
                     handle.write("\n$$$$")
