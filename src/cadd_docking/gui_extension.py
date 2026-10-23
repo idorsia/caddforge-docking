@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .gui_preparation import preparation_specs
+
 import importlib.resources as resources
 from importlib import metadata
 from pathlib import Path
@@ -38,6 +40,7 @@ class DockingGuiExtension:
             "Dock and score binding poses with neural-network rescoring.",
             "Docking",
             "molecule",
+            preparations=preparation_specs(),
             groups=(
                 GuiFieldGroup(
                     "Structures",
@@ -73,6 +76,7 @@ class DockingGuiExtension:
             "Screen ligand libraries with GPU-accelerated docking.",
             "Docking",
             "molecule",
+            preparations=preparation_specs(),
             groups=(
                 GuiFieldGroup(
                     "Structures",
@@ -95,6 +99,7 @@ class DockingGuiExtension:
             "Explore binding modes with interaction-guided docking.",
             "Docking",
             "molecule",
+            preparations=preparation_specs(),
             results=(GuiResultView("poses", path_key="pose_manifest_csv"),),
             analysis_adapter=docking_analysis,
         ),
