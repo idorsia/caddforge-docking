@@ -358,7 +358,8 @@ def test_ligand_hydrogen_repair_keeps_pose_heavy_atoms_and_reasonable_hydrogen_d
 
     carbon_coords = [(atom.x, atom.y, atom.z) for atom in ligand_atoms if atom.element == "C"]
     hydrogen_coords = [(atom.x, atom.y, atom.z) for atom in ligand_atoms if atom.element == "H"]
-    assert carbon_coords == pytest.approx([(5.0, 5.0, 5.0), (5.0, 6.54, 5.0)], abs=0.001)
+    for actual, expected in zip(carbon_coords, [(5.0, 5.0, 5.0), (5.0, 6.54, 5.0)], strict=True):
+        assert actual == pytest.approx(expected, abs=0.001)
     assert ligand_h_before == 6
     assert ligand_h_after == 6
     assert next(bond.order for bond in ligand_bonds if {bond.atom_index_a, bond.atom_index_b} == {0, 1}) == 1
@@ -564,7 +565,8 @@ def test_flexible_complex_builder_writes_matching_split_artifacts(tmp_path: Path
         )
         for index in range(ligand_mol.GetNumAtoms())
     ]
-    assert sdf_coords == pytest.approx([_pdb_coords(line) for line in ligand_lines], abs=0.0001)
+    for sdf_coord, pdb_line in zip(sdf_coords, ligand_lines, strict=True):
+        assert sdf_coord == pytest.approx(_pdb_coords(pdb_line), abs=0.0001)
 
 
 def test_flexible_complex_builder_keeps_unhydrogenated_input_ligand_unhydrogenated(tmp_path: Path) -> None:
