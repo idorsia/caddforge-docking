@@ -2,7 +2,7 @@
 
 Install this plugin with `python -m pip install caddforge-docking`. It depends directly
 on `caddforge-core`; Python imports and CLI commands still use `caddforge`.
-The unreleased workbench source requires coordinated core `>=0.23.1.dev0` source builds.
+This release (0.8.0) requires `caddforge-core>=0.24.0`; GUI integrations use `caddforge-gui>=0.7.0`.
 For the complete public toolbox, including user-facing extras, install
 `python -m pip install caddforge`. When migrating an existing environment, uninstall
 the former `caddforge` core distribution before installing renamed core and updated plugins.
@@ -11,7 +11,7 @@ the former `caddforge` core distribution before installing renamed core and upda
 
 ## Optional receptor preparation in the workbench
 
-With the coordinated unreleased workbench and `caddforge-md` installed, GNINA,
+With the workbench and `caddforge-md` installed, GNINA,
 UniDock and iDockYa offer optional **Fix Structure** preparation for a rigid PDB
 receptor. Enable it in Inputs, review the repair chemistry and force fields, and
 submit the reviewed preparation → docking workflow. It defaults to off. Preparation
