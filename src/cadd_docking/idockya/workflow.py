@@ -293,6 +293,10 @@ class IDockYaWorkflow(Workflow):
                 },
                 extra={"ligands_preview": rows_preview},
             )
+            if "host_review" in job.metadata:
+                from cadd_docking.pose_export import publish
+
+                publish(result_obj, self.config, False)
         except Exception as exc:
             logger.exception("iDockYa workflow failed for job %s", job.id)
             error_payload = {
