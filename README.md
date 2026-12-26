@@ -441,3 +441,32 @@ PyPI Trusted Publisher for the `idorsia` repository, `release.yml` workflow
 and `pypi` environment before pushing release tags. Runtime CADDForge
 dependencies must already be available publicly; publish core and GUI before
 FEP/docking, and publish docking/descriptors before MD.
+
+## Host v1 docking (unreleased)
+
+Use the installed catalog to validate a local batch before submission. The Host
+profile accepts one SDF collection with unique title IDs of 1–128 ASCII letters
+or digits and internal dots, underscores or hyphens. Remove old docking tags.
+Use V2000 for GNINA and UniDock. Keep raw path lists, executable overrides,
+custom network files and additional command arguments in trusted standalone runs.
+
+| Engine | Reviewed inputs and region | Execution checks |
+| --- | --- | --- |
+| GNINA | PDB receptor, ligand, complete center and dimensions in Å or autobox ligand. Pair flexdist with its ligand. Flexible complexes require PDB. | Set no_gpu to true. The local profile checks the gnina command. |
+| UniDock | PDB or PDBQT receptor, ligand_multisdf and positive batch_size. Provide center in Å or reference ligand. | UniDock, preparation package and command, NVIDIA device query. Device visibility alone cannot establish CUDA compatibility. |
+| iDockYa | One receptor and one native reference in separate SDF inputs, ligand collection and optional grid dimension. | Java 21 or later and pyocl-idor. |
+
+Download the verified pose_records CSV. Join source_id to reviewed record IDs.
+For each pose, use pose_port as the result key and sdf_record as the one-based
+index in that exact SDF. Pose rank is the engine order within a ligand. Lower
+energy or iDockYa score is better. Higher CNNscore and CNNaffinity are better.
+A ligand best_score is distinct from a per-pose score. GNINA score_only reads
+the single reported affinity and supplies no generated poses.
+
+Associate the matching receptor by receptor_member in the receptors ZIP, checking
+receptor_sha256 on uncompressed bytes. Read members directly. Coordinates are
+in Å in the docking frame. A scene_error, missing identity, missing record or
+missing state precludes an automatic scene. Flexible runs never substitute a
+static state. UniDock flexible poses currently lack paired receptor states.
+Zero mapped poses leave an explicit diagnostic row. Engine fixtures test these
+contracts independently of native GPU qualification.

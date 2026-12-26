@@ -124,3 +124,16 @@ class GninaTool(ToolPlugin):
             path_collection_column="ligand_pose_file",
         ),
     )
+
+
+# The installed pipeline remains usable with pre-Host Core versions.
+from importlib.util import find_spec
+
+if find_spec("caddforge.host") is not None:
+    from importlib import import_module
+
+    if hasattr(import_module("caddforge.host.catalog"), "host_outputs"):
+        from .portable import configure
+
+        for plugin in (GninaTool, IDockYaTool, UniDockTool):
+            configure(plugin)

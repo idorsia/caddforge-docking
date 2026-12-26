@@ -265,7 +265,14 @@ def parse_flex_models(path: Path) -> list[list[PDBAtom]]:
         for raw in handle:
             if raw.startswith("MODEL"):
                 parts = raw.strip().split()
-                new_model_no = parts[-1] if len(parts) > 1 else str(len(models) + 1)
+                if len(parts) != 2 or not parts[1].isdigit():
+                    raise ValueError("Missing flexible MODEL identity")
+                new_model_no = str(int(parts[1]))
+                if new_model_no != current_model_no:
+                    if int(new_model_no) != len(models) + 1 + bool(current):
+                        raise ValueError("Flexible MODEL numbers must follow one-based pose order")
+                    if current_model_no is not None and not current:
+                        raise ValueError("Empty flexible MODEL")
                 if current_model_no is not None and new_model_no != current_model_no:
                     if current:
                         models.append(current)
@@ -288,12 +295,24 @@ def apply_flex_model(reference_atoms: list[PDBAtom], flex_atoms: list[PDBAtom]) 
 
     flex_by_residue: dict[tuple[str, str, str], dict[str, PDBAtom]] = {}
     for atom in flex_atoms:
-        flex_by_residue.setdefault(atom.residue_locator, {})[atom.atom_key] = atom
+        residue = flex_by_residue.setdefault(atom.residue_locator, {})
+        if atom.atom_key in residue:
+            raise ValueError(f"Duplicate flexible atom {atom.atom_key}")
+        residue[atom.atom_key] = atom
 
     missing = sorted(locator for locator in flex_by_residue if locator not in reference_by_residue)
     if missing:
         formatted = ", ".join(_format_locator(locator) for locator in missing)
         raise ValueError(f"Flexible residue(s) not found in receptor reference PDB: {formatted}")
+
+    for locator, residue in flex_by_residue.items():
+        heavy = [atom for atom in residue.values() if not atom.is_hydrogen]
+        if not heavy:
+            raise ValueError("Missing heavy atoms in flexible residue")
+        for atom in heavy:
+            matches = [ref for ref in reference_by_residue[locator] if ref.atom_key == atom.atom_key]
+            if len(matches) != 1 or matches[0].resname != atom.resname:
+                raise ValueError(f"Unmatched or ambiguous flexible heavy atom {atom.atom_key}")
 
     output: list[PDBAtom] = []
     for atom in reference_atoms:

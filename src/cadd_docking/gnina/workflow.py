@@ -571,10 +571,23 @@ class GninaWorkflow(Workflow):
                             destinations=[public_gnina_log_path],
                             interval_seconds=self.config.log_sync_interval_seconds,
                         ):
-                            self._run_command(command, work_run_dir, stdout_path, stderr_path)
+                            report = self._run_command(command, work_run_dir, stdout_path, stderr_path)
+                        if self.config.score_only and "host_review" in job.metadata:
+                            from cadd_docking.pose_export import affinity_report
+
+                            score_rows.append({"ligand": ligand_input.ligand_name, "pose_file": "",
+                                               "best_score": affinity_report(report)})
+                            enqueue_artifacts([gnina_log_path], group_id=ligand_input.output_stem)
+                            report_advance(ligand_index, failed=ligands_failed, succeeded=len(score_rows))
+                            continue
                         if not pose_path.exists() or pose_path.stat().st_size == 0:
                             raise RuntimeError(f"gnina did not produce an output pose file: {pose_path}")
-                        best_score = self._extract_best_score(pose_path)
+                        if "host_review" in job.metadata:
+                            from cadd_docking.pose_export import gnina_energy
+
+                            best_score = gnina_energy(pose_path)
+                        else:
+                            best_score = self._extract_best_score(pose_path)
                     except Exception as exc:
                         ligands_failed += 1
                         self._append_stderr_message(
@@ -770,6 +783,10 @@ class GninaWorkflow(Workflow):
                     flexible_complexes_manifest
                 )
                 result_obj.extra["flexible_complexes_preview"] = flexible_complex_rows[:20]
+            if "host_review" in job.metadata:
+                from cadd_docking.pose_export import publish
+
+                publish(result_obj, self.config, uses_flex)
         except Exception as exc:
             if artifact_report is None:
                 report_stage("publication", summary="Verifying result copy-back")

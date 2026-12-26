@@ -657,7 +657,7 @@ class UniDockWorkflow(Workflow):
 
             build_pose_manifest(results_csv, results_dir / "pose_manifest.csv",
                                 receptor_path=prepared_receptor_path or self.config.receptor_path,
-                                persistent_root=run_dir)
+                                persistent_root=run_dir, receptor_is_flexible=self.config.flex_path is not None)
 
 
             metric_best = min(
@@ -688,6 +688,10 @@ class UniDockWorkflow(Workflow):
                     "ligands_total": len(ligand_scores),
                 },
             )
+            if "host_review" in job.metadata:
+                from cadd_docking.pose_export import publish
+
+                publish(result_obj, self.config, self.config.flex_path is not None)
         except Exception as exc:
             if not self.config.keep_temporary_files:
                 preserve_temporary_on_failure = True
