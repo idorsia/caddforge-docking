@@ -1537,3 +1537,14 @@ def test_flexible_models_require_exact_pose_and_atom_identity(tmp_path: Path) ->
     for bad in (cb + cb, cg):
         with pytest.raises(ValueError, match="flexible"):
             apply_flex_model(reference, parse_flex_models(_write(path, "MODEL 1\n" + bad))[0])
+    for invalid in (cb + "MODEL 2\n" + cg, "MODEL 1\n" + cb + "MODEL 2\n"):
+        with pytest.raises(ValueError):
+            parse_flex_models(_write(path, invalid))
+    with pytest.raises(ValueError, match="identities differ"):
+        build_flexible_complexes(
+            receptor_path=_write(tmp_path / "reference.pdb", cb + cg),
+            ligand_template_path=_write(tmp_path / "input.sdf", _minimal_sdf()),
+            pose_path=_write(tmp_path / "poses.sdf", _minimal_sdf() * 2),
+            flex_pose_path=_write(path, "MODEL 1\n" + cb + cg + "MODEL 2\n" + cb),
+            output_dir=tmp_path, output_stem="test", ligand_name="mol", ligand_resname="LIG",
+        )

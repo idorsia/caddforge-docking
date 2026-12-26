@@ -125,6 +125,13 @@ def build_flexible_complexes(
             f"({len(pose_records)} pose record(s), {len(flex_models)} flex model(s))."
         )
 
+    heavy_sets = {
+        frozenset((atom.residue_locator, atom.resname, atom.atom_key)
+                  for atom in model if not atom.is_hydrogen)
+        for model in flex_models
+    }
+    if len(heavy_sets) != 1:
+        raise ValueError("Flexible heavy atom identities differ across poses")
     protein_models = [apply_flex_model(receptor_atoms, flex_model) for flex_model in flex_models]
     return _build_complex_rows(
         ligand_template_path=ligand_template_path,
@@ -260,28 +267,40 @@ def parse_flex_models(path: Path) -> list[list[PDBAtom]]:
     """Parse flex output grouping repeated MODEL numbers into one pose model."""
     models: list[list[PDBAtom]] = []
     current: list[PDBAtom] = []
-    current_model_no: str | None = None
-    with path.open("r", encoding="utf-8", errors="ignore") as handle:
+    model_number = 0
+    block_atoms = 0
+    closed = False
+    with path.open("r", encoding="utf-8") as handle:
         for raw in handle:
             if raw.startswith("MODEL"):
                 parts = raw.strip().split()
                 if len(parts) != 2 or not parts[1].isdigit():
                     raise ValueError("Missing flexible MODEL identity")
-                new_model_no = str(int(parts[1]))
-                if new_model_no != current_model_no:
-                    if int(new_model_no) != len(models) + 1 + bool(current):
-                        raise ValueError("Flexible MODEL numbers must follow one-based pose order")
-                    if current_model_no is not None and not current:
-                        raise ValueError("Empty flexible MODEL")
-                if current_model_no is not None and new_model_no != current_model_no:
-                    if current:
-                        models.append(current)
-                        current = []
-                current_model_no = new_model_no
+                if not model_number and current:
+                    raise ValueError("Mixed numbered and unnumbered flexible atoms")
+                if model_number and not block_atoms:
+                    raise ValueError("Empty flexible MODEL")
+                number = int(parts[1])
+                if not number or number not in (model_number, model_number + 1):
+                    raise ValueError("Flexible MODEL numbers must follow one-based pose order")
+                if model_number and number != model_number:
+                    models.append(current)
+                    current = []
+                model_number = number
+                block_atoms = 0
+                closed = False
+                continue
+            if raw.startswith("ENDMDL"):
+                closed = True
                 continue
             atom = _parse_pdb_atom_line(raw)
             if atom is not None:
+                if closed:
+                    raise ValueError("Flexible atom outside MODEL")
                 current.append(atom)
+                block_atoms += 1
+    if model_number and not block_atoms:
+        raise ValueError("Empty flexible MODEL")
     if current:
         models.append(current)
     return models

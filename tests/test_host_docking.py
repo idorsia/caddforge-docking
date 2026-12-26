@@ -228,3 +228,13 @@ def test_unidock_reports_only_native_energy(tmp_path):
         (row,) = csv.DictReader(stream)
     assert float(row["pose_score"]) == -6 and "CNNscore" not in row
     assert row["scene_error"] and not row["receptor_member"]
+
+
+@pytest.mark.parametrize("tag", ["Uni-Dock  RESULT", "Uni-DockRESULT", "CNNscore"])
+def test_reject_stale_tags(tmp_path, tag):
+    from cadd_docking.portable import inspect
+
+    path = tmp_path / "ligand.sdf"
+    path.write_text(_minimal_sdf().replace("$$$$", f"  > <{tag}>\nENERGY=-99\n\n$$$$"))
+    with pytest.raises(ValueError, match="engine result"):
+        inspect("unidock", "ligand_multisdf", path, 0, {"batch_size": 2})

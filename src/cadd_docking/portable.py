@@ -99,8 +99,8 @@ def inspect(
                 "Use unique SDF titles with 1–128 safe identifier characters"
             )
         if name.startswith("ligand") and re.search(
-            r"(?im)^>\s*<(minimizedAffinity|CNNscore|CNNaffinity|Uni-Dock RESULT|CADDForge_ligand_id)>",
-            record,
+            r"(?im)^\s*>\s*<(minimizedAffinity|CNNscore|CNNaffinity|Uni-DockRESULT|CADDForge_ligand_id)>",
+            record.replace(" ", ""),
         ):
             raise ValueError("Remove engine result properties before docking")
         if engine in {"unidock", "gnina"} and "V3000" in record:
