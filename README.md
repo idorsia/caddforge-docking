@@ -2,7 +2,7 @@
 
 Install this plugin with `python -m pip install caddforge-docking`. It depends directly
 on `caddforge-core`; Python imports and CLI commands still use `caddforge`.
-This release (0.8.0) requires `caddforge-core>=0.24.0`; GUI integrations use `caddforge-gui>=0.7.0`.
+This release (0.9.0) requires `caddforge-core>=0.27.0`; GUI integrations use `caddforge-gui>=0.12.0`.
 For the complete public toolbox, including user-facing extras, install
 `python -m pip install caddforge`. When migrating an existing environment, uninstall
 the former `caddforge` core distribution before installing renamed core and updated plugins.
@@ -442,7 +442,7 @@ and `pypi` environment before pushing release tags. Runtime CADDForge
 dependencies must already be available publicly; publish core and GUI before
 FEP/docking, and publish docking/descriptors before MD.
 
-## Host v1 docking (unreleased)
+## Host v1 docking
 
 Use the installed catalog to validate a local batch before submission. The Host
 profile accepts one SDF collection with unique title IDs of 1–128 ASCII letters
