@@ -12,7 +12,7 @@ the former `caddforge` core distribution before installing renamed core and upda
 ## Optional receptor preparation in the workbench
 
 With the workbench and `caddforge-md` installed, GNINA,
-UniDock and iDockYa offer optional **Fix Structure** preparation for a rigid PDB
+UniDock and IDockYa offer optional **Fix Structure** preparation for a rigid PDB
 receptor. Enable it in Inputs, review the repair chemistry and force fields, and
 submit the reviewed preparation → docking workflow. It defaults to off. Preparation
 inherits the full docking compute profile; Compute allows an explicit separate
@@ -185,7 +185,7 @@ For each run, artifacts are written under `runs/<date>/<job-id>/`:
 ## Tool: `idockya`
 
 ### What it does
-The `idockya` tool runs docking with OpenChemLib iDockYa through `pyocl`, supplied
+The `idockya` tool runs docking with OpenChemLib IDockYa through `pyocl`, supplied
 by `pyocl-idor>=0.8.3`. Java 21 or newer is required; set `JAVA_HOME` to that runtime.
 It supports:
 - receptor and native ligand input from standard structure files
@@ -253,7 +253,7 @@ Only one ligand source must be set:
 #### Output / execution options
 - `output_dir_name` (`str`, default `docked_out`): Pose output directory under `results/`.
 - `output_format` (`"sdf" | "pdb" | "mol2"`, default `sdf`): Primary pose output format.
-- `grid_dimension` (`float | None`): Optional iDockYa grid dimension override.
+- `grid_dimension` (`float | None`): Optional IDockYa grid dimension override.
 
 #### Parallelism options
 - `num_workers` (`int`, default `0`): Worker processes for ligand docking.
@@ -454,12 +454,12 @@ custom network files and additional command arguments in trusted standalone runs
 | --- | --- | --- |
 | GNINA | PDB receptor, ligand, complete center and dimensions in Å or autobox ligand. Pair flexdist with its ligand. Flexible complexes require PDB. | Set no_gpu to true. The local profile checks the gnina command. |
 | UniDock | PDB or PDBQT receptor, ligand_multisdf and positive batch_size. Provide center in Å or reference ligand. | UniDock, preparation package and command, NVIDIA device query. Device visibility alone cannot establish CUDA compatibility. |
-| iDockYa | One receptor and one native reference in separate SDF inputs, ligand collection and optional grid dimension. | Java 21 or later and pyocl-idor. |
+| IDockYa | One receptor and one native reference in separate SDF inputs, ligand collection and optional grid dimension. | Java 21 or later and pyocl-idor. |
 
 Download the verified pose_records CSV. Join source_id to reviewed record IDs.
 For each pose, use pose_port as the result key and sdf_record as the one-based
 index in that exact SDF. Pose rank is the engine order within a ligand. Lower
-energy or iDockYa score is better. Higher CNNscore and CNNaffinity are better.
+energy or IDockYa score is better. Higher CNNscore and CNNaffinity are better.
 A ligand best_score is distinct from a per-pose score. GNINA score_only reads
 the single reported affinity and supplies no generated poses.
 

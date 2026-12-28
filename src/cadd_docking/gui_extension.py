@@ -95,7 +95,7 @@ class DockingGuiExtension:
         ),
         GuiToolSpec(
             "docking/idockya",
-            "iDockYa",
+            "IDockYa",
             "Explore binding modes with interaction-guided docking.",
             "Docking",
             "molecule",

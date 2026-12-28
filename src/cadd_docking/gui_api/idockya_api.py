@@ -1,4 +1,4 @@
-"""iDockYa GUI API routes."""
+"""IDockYa GUI API routes."""
 
 from __future__ import annotations
 
@@ -62,25 +62,25 @@ def _resolve_idockya_pose_sdf(path: Path) -> Path | None:
 
 @router.get("/idockya/config")
 def idockya_config() -> dict[str, Any]:
-    """Return example config for iDockYa."""
+    """Return example config for IDockYa."""
     return {"config": IDockYaConfig.example_dict()}
 
 
 @router.get("/idockya/backends")
 def idockya_backends() -> dict[str, Any]:
-    """Return available compute backends for iDockYa jobs."""
+    """Return available compute backends for IDockYa jobs."""
     return detect_available_backends()
 
 
 @router.get("/idockya/jobs")
 def idockya_jobs() -> dict[str, Any]:
-    """List iDockYa jobs from the registry."""
+    """List IDockYa jobs from the registry."""
     return {"items": _iter_idockya_jobs()}
 
 
 @router.get("/idockya/analysis/{job_id}")
 def idockya_analysis(job_id: str) -> dict[str, Any]:
-    """Return summary and artifacts for an iDockYa job."""
+    """Return summary and artifacts for an IDockYa job."""
     job = get_job(job_id)
     if not job or not job.run_directory:
         raise HTTPException(status_code=404, detail="Job not found or missing run directory.")
@@ -155,7 +155,7 @@ def idockya_analysis(job_id: str) -> dict[str, Any]:
 
 @router.get("/idockya/analysis/{job_id}/files/{token}")
 def idockya_analysis_file(job_id: str, token: str):
-    """Serve an iDockYa analysis artifact file from the run directory."""
+    """Serve an IDockYa analysis artifact file from the run directory."""
     job = get_job(job_id)
     if not job or not job.run_directory:
         raise HTTPException(status_code=404, detail="Job not found.")
@@ -172,7 +172,7 @@ def idockya_analysis_file(job_id: str, token: str):
 
 @router.get("/idockya/analysis/{job_id}/complex/{token}")
 def idockya_analysis_complex(job_id: str, token: str, hide_ligand_h: bool = True):
-    """Serve protein+ligand complex (PDB) for the selected iDockYa pose token."""
+    """Serve protein+ligand complex (PDB) for the selected IDockYa pose token."""
     job = get_job(job_id)
     if not job or not job.run_directory:
         raise HTTPException(status_code=404, detail="Job not found.")
@@ -219,7 +219,7 @@ def idockya_analysis_complex(job_id: str, token: str, hide_ligand_h: bool = True
 
 @router.post("/idockya/run")
 def idockya_run(payload: dict[str, Any]) -> dict[str, Any]:
-    """Submit an iDockYa job from GUI payload."""
+    """Submit an IDockYa job from GUI payload."""
     try:
         config = IDockYaConfig.model_validate(payload)
     except Exception as exc:
@@ -270,7 +270,7 @@ async def idockya_run_upload(
     sbatch_options: str | None = Form(None),
     slurm_setup_commands: str | None = Form(None),
 ) -> dict[str, Any]:
-    """Submit an iDockYa job from uploaded files via GUI."""
+    """Submit an IDockYa job from uploaded files via GUI."""
     availability = detect_available_backends()
     if backend not in availability["available"]:
         reason = availability["details"].get(backend, {}).get("reason")
