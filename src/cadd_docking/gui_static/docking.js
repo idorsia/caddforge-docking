@@ -33,7 +33,7 @@ export default async function DockingPage() {
   return buildTabbedPanel({
     tabs: [
       { label: "UniDock", panel: buildUniDockPanel() },
-      { label: "iDockYa", panel: buildIDockYaPanel() },
+      { label: "IDockYa", panel: buildIDockYaPanel() },
       { label: "gnina", panel: buildGninaPanel() },
     ],
   });

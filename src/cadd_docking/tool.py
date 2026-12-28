@@ -50,7 +50,7 @@ class UniDockTool(ToolPlugin):
 
 
 class IDockYaTool(ToolPlugin):
-    """Plugin entry class for iDockYa workflows."""
+    """Plugin entry class for IDockYa workflows."""
 
     section = "docking"
     name = "idockya"

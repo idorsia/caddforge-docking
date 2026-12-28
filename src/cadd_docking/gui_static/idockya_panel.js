@@ -28,7 +28,7 @@ const buildIDockYaRunPanel = () => {
   root.style.display = "grid";
   root.style.gap = "1rem";
 
-  const hero = toolHero("iDockYa", "Configure and submit OpenChemLib iDockYa docking jobs.");
+  const hero = toolHero("IDockYa", "Configure and submit OpenChemLib IDockYa docking jobs.");
   const receptorPicker = createPathOrFileInput(".sdf,.pdb,.pdbqt,.mol2,.mol", {
     pathPlaceholder: "/shared/path/receptor.sdf",
   });
@@ -80,7 +80,7 @@ const buildIDockYaRunPanel = () => {
       }),
       field("Native/reference ligand", nativeLigandPicker.wrap, {
         required: true,
-        tip: "Native ligand used by iDockYa for defining the docking pocket.",
+        tip: "Native ligand used by IDockYa for defining the docking pocket.",
       }),
     ])
   );
@@ -93,7 +93,7 @@ const buildIDockYaRunPanel = () => {
   inputStep.body.appendChild(receptorBlock.details);
   inputStep.body.appendChild(ligandsBlock.details);
 
-  const dockingStep = stepSection(2, "Docking Parameters", "Configure iDockYa execution and outputs.");
+  const dockingStep = stepSection(2, "Docking Parameters", "Configure IDockYa execution and outputs.");
   dockingStep.body.appendChild(
     row([
       field("Output format", outputFormat),
@@ -109,7 +109,7 @@ const buildIDockYaRunPanel = () => {
   );
 
   const runtimeStep = backendSection();
-  const actions = submitBar("Submit iDockYa Job");
+  const actions = submitBar("Submit IDockYa Job");
 
   const loadBackends = async () => {
     actions.setStatus("Detecting backends...");
@@ -211,7 +211,7 @@ const buildIDockYaAnalysisPanel = () => {
 
   const viewer = createDockingMolstarViewer({
     title: "3D Pose Viewer (Mol*)",
-    description: "Inspect iDockYa receptor and docked ligand poses.",
+    description: "Inspect IDockYa receptor and docked ligand poses.",
   });
   viewer.panel.style.display = "none";
 
@@ -232,7 +232,7 @@ const buildIDockYaAnalysisPanel = () => {
         option.textContent = formatJobOptionLabel(job);
         jobSelect.appendChild(option);
       });
-      status.textContent = items.length ? "" : "No iDockYa jobs found.";
+      status.textContent = items.length ? "" : "No IDockYa jobs found.";
     } catch (err) {
       status.style.color = "#b91c1c";
       status.textContent = `Failed to load jobs: ${err.message || err}`;

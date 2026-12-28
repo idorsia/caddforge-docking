@@ -213,7 +213,7 @@ def configure(tool: type) -> None:
         if p.name in formats
     )
     tool.inspect_host_input = staticmethod(partial(inspect, engine))
-    metric = "iDockYa score" if engine == "idockya" else "docking energy"
+    metric = "IDockYa score" if engine == "idockya" else "docking energy"
     unit = None if engine == "idockya" else "kcal/mol"
     tool.host_output_ports = (
         OutputPort(

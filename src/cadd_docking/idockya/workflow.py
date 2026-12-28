@@ -1,4 +1,4 @@
-"""Workflow and config for iDockYa docking via pyocl/OpenChemLib."""
+"""Workflow and config for IDockYa docking via pyocl/OpenChemLib."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def _idockya_worker_dock(
     job_idx: int, ligand_name: str, ligand_moltext: str
 ) -> tuple[int, str, float | None, str | None, str | None]:
     if _WORKER_ENGINE is None or _WORKER_PYOCL is None:
-        return (job_idx, ligand_name, None, None, "iDockYa worker was not initialized.")
+        return (job_idx, ligand_name, None, None, "IDockYa worker was not initialized.")
 
     try:
         ligand = _WORKER_PYOCL.convert.mol_to_stereo_molecule(ligand_moltext)
@@ -82,11 +82,11 @@ def _idockya_worker_dock(
 
 
 class IDockYaConfig(BaseConfig):
-    """Validated configuration for iDockYa docking runs."""
+    """Validated configuration for IDockYa docking runs."""
 
     receptor_path: Path = Field(description="Receptor structure file path.")
     native_ligand_path: Path = Field(
-        description="Native/reference ligand structure file path used by iDockYa."
+        description="Native/reference ligand structure file path used by IDockYa."
     )
 
     ligand_path: Path | None = Field(default=None, description="Single ligand file path.")
@@ -119,7 +119,7 @@ class IDockYaConfig(BaseConfig):
     grid_dimension: float | None = Field(
         default=None,
         gt=0,
-        description="Optional iDockYa grid dimension override.",
+        description="Optional IDockYa grid dimension override.",
     )
 
     @model_validator(mode="after")
@@ -159,7 +159,7 @@ class IDockYaConfig(BaseConfig):
 
 
 class IDockYaWorkflow(Workflow):
-    """Workflow that orchestrates iDockYa runs and result collection."""
+    """Workflow that orchestrates IDockYa runs and result collection."""
 
     tool_name = "idockya"
     section = "docking"
@@ -258,7 +258,7 @@ class IDockYaWorkflow(Workflow):
             if ligands_total == 0:
                 if ligands_failed > 0:
                     raise ValueError(
-                        "All ligands failed during iDockYa docking. Check stderr.log for per-ligand errors."
+                        "All ligands failed during IDockYa docking. Check stderr.log for per-ligand errors."
                     )
                 raise ValueError("No ligands found for docking.")
 
@@ -298,7 +298,7 @@ class IDockYaWorkflow(Workflow):
 
                 publish(result_obj, self.config, False)
         except Exception as exc:
-            logger.exception("iDockYa workflow failed for job %s", job.id)
+            logger.exception("IDockYa workflow failed for job %s", job.id)
             error_payload = {
                 "job_id": job.id,
                 "tool_name": self.tool_name,
